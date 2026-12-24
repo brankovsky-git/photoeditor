@@ -1,0 +1,87 @@
+{
+  "identifier": "8F1D2C30",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {},
+  "subscriptionGroups": [
+    {
+      "id": "21500001",
+      "localizations": [],
+      "name": "Pro",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "6.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6500000001",
+          "introductoryOffer": {
+            "internalID": "6500000002",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P3D"
+          },
+          "localizations": [
+            {
+              "description": "Every tool without limits",
+              "displayName": "Photo Editor Pro Weekly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.appfactory.photoeditor.pro.weekly",
+          "recurringSubscriptionPeriod": "P1W",
+          "referenceName": "Pro Weekly",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "14.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6500000003",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Every tool without limits",
+              "displayName": "Photo Editor Pro Monthly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.appfactory.photoeditor.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Pro Monthly",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "39.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6500000004",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Every tool without limits",
+              "displayName": "Photo Editor Pro Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.appfactory.photoeditor.pro.yearly",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Pro Yearly",
+          "subscriptionGroupID": "21500001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

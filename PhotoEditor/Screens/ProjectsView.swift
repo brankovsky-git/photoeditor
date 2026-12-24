@@ -10,6 +10,9 @@ struct ProjectsView: View {
     @State private var filter: Filter = .all
     @State private var menuFor: Project?
     @State private var deleting: Project?
+    @State private var export: ExportResult?
+
+    private enum ExportResult { case saved, denied, failed }
 
     private var items: [Project] {
         let c = Calendar.current
@@ -56,6 +59,7 @@ struct ProjectsView: View {
                     MenuItem(title: "Edit photo", icon: "ic_pencil") { menuFor = nil; onOpen(p) },
                     MenuItem(title: "Duplicate", icon: "ic_copy") { menuFor = nil; withAnimation { store.duplicate(p) } },
                     MenuItem(title: "Share", icon: "ic_share") { menuFor = nil; if let url = store.renderURL(p) { SharePresenter.share(photo: url, preview: store.thumbnail(p)) } },
+                    MenuItem(title: "Save to Photos", icon: "ic_download") { menuFor = nil; saveToPhotos(p) },
                     MenuItem(title: "Delete", icon: "ic_trash", destructive: true) { menuFor = nil; deleting = p },
                 ], onCancel: { menuFor = nil })
             }
@@ -65,12 +69,34 @@ struct ProjectsView: View {
                        primary: "Delete", primaryKind: .coral,
                        onPrimary: { if let p = deleting { withAnimation { store.delete(p) } }; deleting = nil }, onSecondary: { deleting = nil })
         }
+        .alert(export == .saved ? "Saved to Photos" : "Not added to Photos", isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }), presenting: export) { r in
+            if r == .denied {
+                Button("Settings") { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
+                Button("Cancel", role: .cancel) {}
+            } else { Button("OK") {} }
+        } message: { r in
+            switch r {
+            case .saved: Text("The picture is in your photo library.")
+            case .denied: Text("The project is safe. Allow access to Photos in Settings and try again.")
+            case .failed: Text("The project is safe. Check your storage and try again.")
+            }
+        }
         #if DEBUG
         .onAppear {
             if DebugLaunch.start == "menu" { menuFor = store.projects.first }
             if DebugLaunch.start == "delete" { deleting = store.projects.first }
         }
         #endif
+    }
+
+    /// The way back for a picture that did not get into Photos while it was being saved in the editor.
+    private func saveToPhotos(_ p: Project) {
+        guard let file = store.renderURL(p) else { export = .failed; return }
+        Task {
+            do { try await PhotoLibrary.save(file); export = .saved } catch {
+                export = (error as? PhotoLibrary.SaveError) == .denied ? .denied : .failed
+            }
+        }
     }
 
     private func card(_ p: Project, _ number: Int) -> some View {

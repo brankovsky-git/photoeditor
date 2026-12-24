@@ -14,10 +14,9 @@ enum AppConfig {
     /// Free trial shown until StoreKit answers. After that the paywall shows the introductory offer that is really
     /// configured in App Store Connect, or no trial at all (none configured, or this person has already used it).
     static let fallbackTrialDays: [Plan: Int] = [.weekly: 3]
-    /// Seconds inside the app (after onboarding) before the system rating card.
-    static let reviewDelay = 60
 
-    // TODO: replace the four values below with your own before submitting to the App Store.
+    // TODO: replace the App Store ID, support address and privacy link with your own.
+    // The build phase "Check release settings" stops every non-Debug build while a placeholder is left here.
     static let appStoreID = "0000000000"
     static let supportEmail = "support@example.com"
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!

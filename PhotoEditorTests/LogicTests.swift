@@ -181,4 +181,72 @@ final class LogicTests: XCTestCase {
         m.undo(); m.undo(); XCTAssertFalse(m.canUndo); XCTAssertFalse(m.hasUnsavedChanges)
         m.apply { $0.filter = .soft }; XCTAssertFalse(m.canRedo)
     }
+
+    // MARK: Saving
+
+    private func tempStore() -> (ProjectStore, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        return (ProjectStore(directory: dir), dir)
+    }
+
+    /// Remove, save, reopen: the removal can be undone, and the original comes back byte for byte.
+    @MainActor func testRemovalCanBeUndoneAfterReopening() async throws {
+        let (store, dir) = tempStore(); defer { try? FileManager.default.removeItem(at: dir) }
+        let before = try XCTUnwrap(ImageFile.encode(testImage(), quality: 0.97)?.data)
+        let after = try XCTUnwrap(ImageFile.encode(testImage(60, 40), quality: 0.97)?.data)
+        var s = EditState(); s.revision = 2; s[.contrast] = 30          // revision 1 was undone before saving
+        let p = try store.commit(staged: ProjectStore.stage(sources: [(0, before), (2, after)], state: s, render: testImage()), id: nil)
+
+        let saved = try XCTUnwrap(store.open(p))
+        XCTAssertEqual(saved.revisions, [0, 2]); XCTAssertEqual(saved.photo.width, 60)
+        let m = EditorModel(saved, id: p.id); m.addToPhotos = { _ in }
+        XCTAssertFalse(m.hasUnsavedChanges); XCTAssertTrue(m.canUndo); XCTAssertFalse(m.canRedo)
+        m.undo()
+        XCTAssertEqual(m.sourceSize.width, 120); XCTAssertEqual(m.state.revision, 0); XCTAssertEqual(m.state[.contrast], 30)
+        m.redo(); XCTAssertEqual(m.sourceSize.width, 60)
+
+        var ok = await m.save(to: store); XCTAssertTrue(ok)             // saving again keeps the original
+        XCTAssertEqual(store.open(p)?.sources[0], before)
+        m.undo(); ok = await m.save(to: store); XCTAssertTrue(ok)
+        let undone = try XCTUnwrap(store.open(p))
+        XCTAssertEqual(undone.sources, [0: before]); XCTAssertEqual(undone.state.revision, 0); XCTAssertEqual(store.projects.count, 1)
+    }
+
+    /// Projects of earlier versions hold the removals in source and still open.
+    func testProjectsOfEarlierVersionsOpen() throws {
+        let (store, dir) = tempStore(); defer { try? FileManager.default.removeItem(at: dir) }
+        var s = EditState(); s.revision = 2; s.filter = .matte
+        let staged = try ProjectStore.stage(source: testImage(), state: s, render: testImage())
+        try FileManager.default.removeItem(at: staged.appendingPathComponent("revisions.json"))
+        let old = try XCTUnwrap(store.open(try store.commit(staged: staged, id: nil)))
+        XCTAssertEqual(old.revisions, [0]); XCTAssertEqual(old.state.revision, 0); XCTAssertEqual(old.state.filter, .matte)
+    }
+
+    /// No access to Photos: the project is saved, and only the export is repeated.
+    @MainActor func testExportIsSeparateFromSaving() async throws {
+        let (store, dir) = tempStore(); defer { try? FileManager.default.removeItem(at: dir) }
+        let m = EditorModel(photo: testImage()); m.tool = .adjust; m.apply { $0[.brightness] = 20 }
+        m.addToPhotos = { _ in throw PhotoLibrary.SaveError.denied }
+        var ok = await m.save(to: store)
+        XCTAssertFalse(ok); XCTAssertEqual(m.exportIssue, .denied); XCTAssertFalse(m.needsRetry)
+        XCTAssertEqual(store.projects.count, 1); XCTAssertFalse(m.hasUnsavedChanges)
+        let date = store.projects[0].updatedAt
+        var exported: URL?
+        m.addToPhotos = { exported = $0 }
+        ok = await m.retryExport(from: store)
+        XCTAssertTrue(ok); XCTAssertNil(m.exportIssue); XCTAssertEqual(exported, store.renderURL(store.projects[0]))
+        XCTAssertEqual(store.projects.map(\.updatedAt), [date], "the project is not saved again")
+        XCTAssertTrue(m.savedFreeEdit)
+    }
+
+    /// The rating card needs a real edit made with free tools.
+    @MainActor func testOnlyFreeEditsLeadToTheRatingCard() async {
+        let (store, dir) = tempStore(); defer { try? FileManager.default.removeItem(at: dir) }
+        let m = EditorModel(photo: testImage()); m.addToPhotos = { _ in }; m.tool = .adjust
+        _ = await m.save(to: store); XCTAssertFalse(m.savedFreeEdit, "nothing was edited")
+        m.apply { $0.vhs = VHSEffect() }
+        _ = await m.save(to: store); XCTAssertFalse(m.savedFreeEdit, "a paid tool")
+        m.apply { $0.vhs = nil; $0.filter = .matte }
+        _ = await m.save(to: store); XCTAssertTrue(m.savedFreeEdit)
+    }
 }

@@ -5,7 +5,7 @@ import UIKit
 ///   -start splash|onboarding1…3|paywall|home|projects|settings|import|review|menu|delete|photosDenied|cameraDenied|source|editor
 ///   -samples            fills the library with the photos from the Figma file
 ///   -tool adjust|filters|retouch|crop|remove|frame   -mode people|brush|background   -photo sample_people
-///   -editorState removing|saved|failed|retry
+///   -editorState removing|saved|failed|retry|export
 enum DebugLaunch {
     private static let args = ProcessInfo.processInfo.arguments
 

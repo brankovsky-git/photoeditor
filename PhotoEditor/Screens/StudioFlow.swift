@@ -64,8 +64,8 @@ struct StudioFlow: View {
         case .camera: step = .camera
         case .project(let p):
             await Task.yield()
-            guard let (photo, state) = store.open(p) else { step = .failed; return }
-            step = .editor(EditorModel(photo: photo, state: state, projectID: p.id))
+            guard let saved = store.open(p) else { step = .failed; return }
+            step = .editor(EditorModel(saved, id: p.id))
         #if DEBUG
         case .debug(let img): debug(img)
         #endif
@@ -99,6 +99,7 @@ struct StudioFlow: View {
             case "saved": model.overlay = .saved
             case "failed": model.overlay = .failed
             case "retry": model.needsRetry = true
+            case "export": model.exportIssue = .denied
             default: break
             }
             step = .editor(model)

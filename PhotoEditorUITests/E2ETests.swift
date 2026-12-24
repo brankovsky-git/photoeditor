@@ -101,28 +101,24 @@ final class E2ETests: XCTestCase {
         return nil
     }
 
-    /// No rating card during onboarding; it comes once, a minute after onboarding is finished.
-    @MainActor func test19_RatingAfterAMinuteInside() {
-        launch(["-hasOnboarded", "NO", "-reviewAsked", "NO", "-secondsInApp", "0"], review: true)
-        for _ in 0..<3 { tap("continue", 8); pause(2); XCTAssertFalse(ratingCard, "rating card during onboarding") }
-        XCTAssertTrue(app.buttons["closePaywall"].waitForExistence(timeout: 5))
-        tap("closePaywall")
-        let t = waitForRating(100); snap("e19_rating")
-        XCTAssertNotNil(t, "no rating card")
-        XCTAssertGreaterThan(t ?? 0, 50, "too early")
-        XCTAssertLessThan(t ?? 0, 80, "too late")
+    /// Time spent in the app is no reason to ask: more than a minute on Home, nothing edited.
+    @MainActor func test19_NoRatingWithoutAnEdit() {
+        launch(["-start", "home", "-reviewAsked", "NO"], review: true)
+        XCTAssertTrue(app.buttons["editPhoto"].waitForExistence(timeout: 8))
+        XCTAssertNil(waitForRating(70), "asked without an edit"); snap("e19_no_rating")
     }
 
-    /// The real minute, spent in the editor (a full-screen cover on top of Home).
-    @MainActor func test20_RatingCardInsideTheEditor() {
-        launch(["-start", "editor", "-tool", "adjust", "-reviewAsked", "NO", "-secondsInApp", "0"], review: true)
+    /// The card comes once, right after the first free edit is saved.
+    @MainActor func test20_RatingAfterTheFirstFreeSave() {
+        launch(["-start", "editor", "-tool", "adjust", "-reviewAsked", "NO"], review: true)
         XCTAssertTrue(app.buttons["tool_adjust"].waitForExistence(timeout: 12))
-        let t = waitForRating(100); snap("e20_rating"); report("editor: \(t ?? -1) s")
-        XCTAssertNotNil(t)
+        XCTAssertNil(waitForRating(5), "asked before saving")
+        tap("save"); answerAlert(["Allow Full Access", "Allow", "Add Photos Only"], timeout: 2)
+        XCTAssertNotNil(waitForRating(15), "no rating card"); snap("e20_rating")
         for host in [app!, board] where host.buttons["Not Now"].exists { host.buttons["Not Now"].tap(); break }
         pause(2); XCTAssertFalse(ratingCard)
+        tap("tool_filters"); tap("Matte"); tap("save")
         XCTAssertNil(waitForRating(8), "asked twice")
-        tap("tool_filters")
     }
 
     @MainActor private func leaveAndReturn() {

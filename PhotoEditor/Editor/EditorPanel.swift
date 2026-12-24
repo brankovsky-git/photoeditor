@@ -5,13 +5,14 @@ struct EditorPanel: View {
     @Environment(\.metrics) private var m
     @Bindable var model: EditorModel
     let retry: () -> Void
+    let retryExport: () -> Void
     let pickPhoto: () -> Void
 
     private var columns: Int { 3 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.needsRetry { retryPanel } else {
+            if model.needsRetry { retryPanel } else if let issue = model.exportIssue { exportPanel(issue) } else {
                 switch model.tool {
                 case nil: chooseTool
                 case .adjust: adjust
@@ -313,6 +314,27 @@ struct EditorPanel: View {
                 .disabled(model.state.frame == .none)
             grid(FrameKind.allCases, columns, title: \.title, selected: { $0 == model.state.frame }) { k in model.apply { $0.frame = k } }
                 .padding(.top, m.s(8))
+        }
+    }
+
+    /// The project is safe; only the copy in Photos is missing.
+    private func exportPanel(_ issue: EditorModel.ExportIssue) -> some View {
+        Group {
+            title("Not added to Photos", badge: ("PROJECT SAVED", false))
+            Text(issue == .denied ? "Your edit is saved in Projects. To add it to Photos, allow access in Settings and try again."
+                                  : "Your edit is saved in Projects, but it could not be added to Photos. Check your storage and try again.")
+                .jakarta(11.5).foregroundStyle(.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: m.s(8)) {
+                MainButton(title: "Try again", radius: 12, height: 42, fontSize: 11, action: retryExport).accessibilityIdentifier("retryExport")
+                if issue == .denied {
+                    MainButton(title: "Settings", kind: .ghost, radius: 12, height: 42, fontSize: 11) {
+                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    }
+                }
+                MainButton(title: "Back", kind: .ghost, radius: 12, height: 42, fontSize: 11) { model.exportIssue = nil }
+                    .accessibilityIdentifier("closeExport")
+            }
+            .padding(.top, m.s(10))
         }
     }
 

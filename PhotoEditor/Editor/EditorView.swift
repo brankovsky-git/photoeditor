@@ -42,7 +42,7 @@ struct EditorView: View {
         VStack(spacing: 0) {
             EditorCanvas(model: model).padding(.top, m.s(10)).padding(.horizontal, m.margin)
             VStack(spacing: 0) {
-                EditorPanel(model: model, retry: save, pickPhoto: { pickingPhoto = true })
+                EditorPanel(model: model, retry: save, retryExport: retryExport, pickPhoto: { pickingPhoto = true })
                     .padding(.top, m.s(m.isShort ? 4 : 10)).padding(.bottom, m.s(10))
                 ToolBar(model: model, axis: .horizontal, locked: lock)
             }
@@ -57,7 +57,7 @@ struct EditorView: View {
         HStack(spacing: m.s(14)) {
             EditorCanvas(model: model)
             VStack(spacing: 0) {
-                EditorPanel(model: model, retry: save, pickPhoto: { pickingPhoto = true })
+                EditorPanel(model: model, retry: save, retryExport: retryExport, pickPhoto: { pickingPhoto = true })
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, m.s(16)).padding(.vertical, m.s(8))
@@ -95,6 +95,7 @@ struct EditorView: View {
         case .removing: StatusCard(kind: .progress, text: "Removing...")
         case .saving: StatusCard(kind: .progress, text: "Saving...")
         case .saved: StatusCard(kind: .done, text: "Saved to Gallery!")
+        case .savedInProjects: StatusCard(kind: .done, text: "Saved to Projects")
         case .failed: StatusCard(kind: .failed, text: "Photo was not saved.")
         case .notice(let t): StatusCard(kind: .failed, text: t)
         }
@@ -103,7 +104,16 @@ struct EditorView: View {
     private func save() {
         // Paid tools are locked anyway; this is for a project edited while a subscription was still active.
         guard purchases.isPro || !model.state.usesProTools else { showPaywall = true; return }
-        Task { _ = await model.save(to: store) }
+        Task { finish(await model.save(to: store)) }
+    }
+
+    private func retryExport() {
+        Task { finish(await model.retryExport(from: store)) }
+    }
+
+    /// A good moment to ask for a rating: a free edit is safely saved.
+    private func finish(_ saved: Bool) {
+        if saved, model.savedFreeEdit { ReviewPrompt.askOnce() }
     }
 
     private func lock(_ t: EditorTool) {

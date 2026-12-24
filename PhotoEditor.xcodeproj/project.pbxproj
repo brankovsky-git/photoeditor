@@ -99,6 +99,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = E8A6727C309A310B082BEE54 /* Build configuration list for PBXNativeTarget "PhotoEditor" */;
 			buildPhases = (
+				7C1E5A90D2B84F3699A0C4E1 /* Check release settings */,
 				DFCD36762B7A6BD9B31B2936 /* Sources */,
 				23895A6185579DFE858EDDC2 /* Frameworks */,
 				188FBE6372764F2F4E0C3529 /* Resources */,
@@ -224,6 +225,29 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		7C1E5A90D2B84F3699A0C4E1 /* Check release settings */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/PhotoEditor/App/AppConfig.swift",
+			);
+			name = "Check release settings";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "[ \"$CONFIGURATION\" = \"Debug\" ] && exit 0\nif grep -nE 'example\\.com|\"0+\"' \"$SCRIPT_INPUT_FILE_0\"; then\n  echo \"error: AppConfig.swift still has placeholders. Set appStoreID, supportEmail and privacyURL before a release build.\"\n  exit 1\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0EE9FAFFA39FEA55B11BBC47 /* Sources */ = {

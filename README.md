@@ -8,7 +8,7 @@ SwiftUI, iOS 17+, без сторонних библиотек. Универса
 
 ## Что заменить перед публикацией
 Всё в `PhotoEditor/App/AppConfig.swift`:
-- `appStoreID`, `supportEmail`, `privacyURL` (сейчас заглушки), `termsURL` (стандартное соглашение Apple);
+- `appStoreID`, `supportEmail`, `privacyURL` (сейчас заглушки), `termsURL` (стандартное соглашение Apple). Пока заглушки не заменены, сборка Release останавливается с ошибкой (фаза «Check release settings»);
 - `weeklyProductID`, `monthlyProductID`, `yearlyProductID` — создайте такие же три подписки в одной группе в App Store Connect; `fallbackPrices` видны только до ответа магазина;
 - пробный период: добавьте к недельной подписке Introductory Offer → Free (3 дня). Пейвол берёт длину триала из App Store Connect; `fallbackTrialDays` виден только до ответа магазина;
 - платные инструменты перечислены в `EditorTool.isPro` (`Models/EditState.swift`): Retouch, Remove, Background, Light, VHS. Бесплатны без ограничений: Adjust, Filters, Crop, Frame.
@@ -23,7 +23,7 @@ Bundle ID `com.appfactory.photoeditor` меняется в настройках 
 - `Engine` — рендер (Core Image), лица и люди (Vision), удаление объектов (`inpaint.c`)
 - `Services`, `Models` — подписка, медиатека, камера, хранение проектов
 
-Все правки обратимы: проект хранит исходник и рецепт. Обработка идёт на устройстве, фото никуда не отправляются.
+Все правки обратимы: проект хранит исходник, версии фото после каждого Remove и рецепт; Remove можно отменить и после повторного открытия. Обработка идёт на устройстве, фото никуда не отправляются.
 
 ## Отладка
 Аргументы запуска (Debug): `-start home -samples`, `-start editor -tool retouch` и другие, список в `App/DebugLaunch.swift`.

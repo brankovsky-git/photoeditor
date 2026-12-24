@@ -21,6 +21,7 @@ final class ScreenTourTests: XCTestCase {
         ("30_removing", ["-start", "editor", "-tool", "remove", "-mode", "brush", "-editorState", "removing"]),
         ("31_saved", ["-start", "editor", "-tool", "adjust", "-editorState", "saved"]), ("32_failed", ["-start", "editor", "-tool", "adjust", "-editorState", "failed"]),
         ("33_retry", ["-start", "editor", "-tool", "remove", "-editorState", "retry"]),
+        ("37_export", ["-start", "editor", "-tool", "adjust", "-editorState", "export"]),
     ]
 
     override func setUp() { continueAfterFailure = true }

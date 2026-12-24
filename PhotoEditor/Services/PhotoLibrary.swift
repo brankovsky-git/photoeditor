@@ -15,15 +15,15 @@ enum PhotoLibrary {
         }
     }
 
-    enum SaveError: Error { case denied, encoding }
+    enum SaveError: Error { case denied }
 
-    static func save(_ image: CGImage) async throws {
+    /// Adds a finished picture to Photos. Throws `SaveError.denied` when the person does not allow it.
+    static func save(_ file: URL) async throws {
         var status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
         guard status == .authorized || status == .limited else { throw SaveError.denied }
-        guard let file = ImageFile.encode(image, quality: 0.95) else { throw SaveError.encoding }
         try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: file.data, options: nil)
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: nil)
         }
     }
 }

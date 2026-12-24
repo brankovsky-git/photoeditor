@@ -9,7 +9,20 @@ struct Project: Identifiable, Codable, Hashable {
     var updatedAt = Date()
 }
 
-/// Saved photos. Each project is a folder: source.* (after removals), state.json, render.*, thumb.jpg.
+/// A project read from disk: the photo to show, its recipe and everything needed to undo removals.
+struct OpenedProject {
+    /// The photo at `state.revision`.
+    let photo: CGImage
+    let state: EditState
+    /// Encoded photo per revision, exactly as stored.
+    let sources: [Int: Data]
+    /// Oldest first; the last one is `state.revision`.
+    let revisions: [Int]
+}
+
+/// Saved photos. Each project is a folder: source.* (the original), removal-N.* (the photo after removal N),
+/// revisions.json (their order), state.json, render.*, thumb.jpg.
+/// Projects of earlier versions have no revisions.json: their source already contains the removals.
 @Observable final class ProjectStore {
     private(set) var projects: [Project] = []
     @ObservationIgnored private let root: URL
@@ -47,24 +60,40 @@ struct Project: Identifiable, Codable, Hashable {
         return img
     }
 
-    func open(_ p: Project) -> (source: CGImage, state: EditState)? {
-        guard let url = file(p.id, "source"), let img = ImageFile.load(url, maxPixel: ImageFile.workingSize) else { return nil }
-        let data = try? Data(contentsOf: folder(p.id).appendingPathComponent("state.json"))
-        var state = data.flatMap { try? JSONDecoder().decode(EditState.self, from: $0) } ?? EditState()
-        state.revision = 0                      // removals are already baked into source
-        return (img, state)
+    func open(_ p: Project) -> OpenedProject? {
+        guard let url = file(p.id, "source"), let original = try? Data(contentsOf: url) else { return nil }
+        let dir = folder(p.id)
+        let recipe = try? Data(contentsOf: dir.appendingPathComponent("state.json"))
+        var state = recipe.flatMap { try? JSONDecoder().decode(EditState.self, from: $0) } ?? EditState()
+        var sources: [Int: Data] = [:], revisions: [Int] = []
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("revisions.json")),
+           let list = try? JSONDecoder().decode([Int].self, from: data), let first = list.first, list.last == state.revision {
+            sources[first] = original
+            for r in list.dropFirst() { sources[r] = file(p.id, "removal-\(r)").flatMap { try? Data(contentsOf: $0) } }
+            revisions = list.filter { sources[$0] != nil }
+        } else {
+            state.revision = 0                  // saved by an earlier version: removals are baked into source
+            sources[0] = original
+            revisions = [0]
+        }
+        guard let photo = sources[state.revision].flatMap({ ImageFile.load($0, maxPixel: ImageFile.workingSize) }) else { return nil }
+        return OpenedProject(photo: photo, state: state, sources: sources, revisions: revisions)
     }
 
     // MARK: Writing
 
     /// Slow part of saving (encoding and writing). Safe to run in the background: it only touches a new temporary folder,
     /// so a failed save never damages an existing project.
-    static func stage(source: CGImage, state: EditState, render: CGImage) throws -> URL {
+    /// `sources`: the encoded photo of every revision that can still be undone, the original first.
+    static func stage(sources: [(revision: Int, data: Data)], state: EditState, render: CGImage) throws -> URL {
+        guard let original = sources.first else { throw CocoaError(.fileWriteUnknown) }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("project-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         do {
-            try ImageFile.write(source, to: tmp, name: "source", quality: 0.95)
-            try ImageFile.write(render, to: tmp, name: "render", quality: 0.92)
+            try ImageFile.write(original.data, to: tmp, name: "source")
+            for s in sources.dropFirst() { try ImageFile.write(s.data, to: tmp, name: "removal-\(s.revision)") }
+            try JSONEncoder().encode(sources.map(\.revision)).write(to: tmp.appendingPathComponent("revisions.json"))
+            try ImageFile.write(render, to: tmp, name: "render", quality: 0.95)       // this file also goes to Photos
             guard let data = ImageFile.thumbnail(render, maxPixel: 700).jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: tmp.appendingPathComponent("thumb.jpg"))
             try JSONEncoder().encode(state).write(to: tmp.appendingPathComponent("state.json"))
@@ -73,6 +102,12 @@ struct Project: Identifiable, Codable, Hashable {
             try? FileManager.default.removeItem(at: tmp)
             throw error
         }
+    }
+
+    /// A photo without removals.
+    static func stage(source: CGImage, state: EditState, render: CGImage) throws -> URL {
+        guard let e = ImageFile.encode(source, quality: 0.97) else { throw CocoaError(.fileWriteUnknown) }
+        return try stage(sources: [(state.revision, e.data)], state: state, render: render)
     }
 
     /// Fast part: swaps the staged folder in and updates the index.
@@ -136,6 +171,11 @@ enum ImageFile {
     static func write(_ img: CGImage, to dir: URL, name: String, quality: Double) throws {
         guard let e = encode(img, quality: quality) else { throw CocoaError(.fileWriteUnknown) }
         try e.data.write(to: dir.appendingPathComponent("\(name).\(e.ext)"))
+    }
+    /// Writes an already encoded photo byte for byte, so that saving again and again does not degrade it.
+    static func write(_ data: Data, to dir: URL, name: String) throws {
+        let ext = data.first == 0x89 ? "png" : "jpg"        // first byte of every PNG
+        try data.write(to: dir.appendingPathComponent("\(name).\(ext)"))
     }
 
     static func thumbnail(_ img: CGImage, maxPixel: CGFloat) -> UIImage {

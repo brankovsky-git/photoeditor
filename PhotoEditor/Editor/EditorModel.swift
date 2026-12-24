@@ -7,7 +7,8 @@ struct BrushStroke {
 }
 
 @MainActor @Observable final class EditorModel {
-    enum Overlay: Equatable { case none, removing, saving, saved, failed, notice(String) }
+    enum Overlay: Equatable { case none, removing, saving, saved, savedInProjects, failed, notice(String) }
+    enum ExportIssue { case denied, failed }
     enum FaceStatus { case unknown, searching, found, missing }
 
     // What the panels show
@@ -23,6 +24,10 @@ struct BrushStroke {
     var overlay: Overlay = .none
     /// The last save failed: the panel offers a retry.
     var needsRetry = false
+    /// The project is saved, but the picture did not get into Photos: the panel offers to repeat only the export.
+    var exportIssue: ExportIssue?
+    /// The last saved change was made with free tools only.
+    private(set) var savedFreeEdit = false
 
     private(set) var state: EditState
     private(set) var preview: UIImage?
@@ -46,19 +51,32 @@ struct BrushStroke {
     @ObservationIgnored private var colorCommit: Task<Void, Never>?
     @ObservationIgnored private var rendering = false
     @ObservationIgnored private var dirty = false
+    /// Adds the finished file to Photos; replaced in tests.
+    @ObservationIgnored var addToPhotos: (URL) async throws -> Void = { try await PhotoLibrary.save($0) }
 
-    init(photo: CGImage, state: EditState = EditState(), projectID: UUID? = nil) {
+    /// `sources` and `revisions` belong to a saved project; see `OpenedProject`.
+    init(photo: CGImage, state: EditState = EditState(), projectID: UUID? = nil, sources: [Int: Data] = [:], revisions: [Int] = []) {
         source = photo
         proxy = Self.makeProxy(photo)
         sourceSize = CGSize(width: photo.width, height: photo.height)
         self.state = state
         self.projectID = projectID
-        history = [state]
+        self.sources = sources
+        // One step per removal, so that each one can be undone after reopening. The other settings stay as saved.
+        let steps = revisions.last == state.revision ? revisions : [state.revision]
+        history = steps.map { r in var s = state; s.revision = r; return s }
+        index = steps.count - 1
+        loadedRevision = state.revision
+        lastRevision = steps.max() ?? state.revision
         savedState = state
         preview = UIImage(cgImage: proxy)
         requestRender()
         if !state.retouch.isEmpty { findFace() }
         if state.background != nil { findSubject() }
+    }
+
+    convenience init(_ p: OpenedProject, id: UUID) {
+        self.init(photo: p.photo, state: p.state, projectID: id, sources: p.sources, revisions: p.revisions)
     }
 
     // MARK: State for the UI
@@ -98,6 +116,7 @@ struct BrushStroke {
     }
     var photoTag: String? {
         if needsRetry { return "SAVE / FAILED" }
+        if exportIssue != nil { return "SAVED / PROJECTS" }
         switch tool {
         case nil: return "PORTRAIT / 01"
         case .filters: return "FILTER / \(state.filter.title.uppercased())"
@@ -122,7 +141,7 @@ struct BrushStroke {
         guard state != history[index] else { return }
         history = Array(history[...index]) + [state]
         index += 1
-        needsRetry = false
+        needsRetry = false; exportIssue = nil
     }
     func apply(_ change: (inout EditState) -> Void) { update(change); commit() }
 
@@ -147,6 +166,7 @@ struct BrushStroke {
     }
     private func restore() {
         state = history[index]
+        exportIssue = nil
         if state.revision != loadedRevision, let data = sources[state.revision],
            let img = ImageFile.load(data, maxPixel: ImageFile.workingSize) { setSource(img, revision: state.revision) }
         requestRender()
@@ -168,7 +188,7 @@ struct BrushStroke {
     }
 
     private func toolChanged() {
-        needsRetry = false
+        needsRetry = false; exportIssue = nil
         strokes = []; selectedPeople = []
         switch tool {
         case .retouch: findFace()
@@ -276,9 +296,17 @@ struct BrushStroke {
                 await flash(.notice(mode == .background ? "No subject found." : "Nothing to fill from."))
                 return
             }
-            if sources[loadedRevision] == nil { sources[loadedRevision] = await Self.encode(photo) }
+            // Without both versions the removal could be neither undone nor saved.
+            var old = sources[loadedRevision]
+            if old == nil { old = await Self.encode(photo) }
+            let new = await Self.encode(result)
+            guard let old, let new else {
+                await flash(.notice("Could not remove this."))
+                return
+            }
+            sources[loadedRevision] = old
             lastRevision += 1
-            sources[lastRevision] = await Self.encode(result)
+            sources[lastRevision] = new
             setSource(result, revision: lastRevision)
             apply { $0.revision = self.lastRevision }
             overlay = .none
@@ -304,35 +332,67 @@ struct BrushStroke {
 
     // MARK: Save
 
+    /// Saves the project, then adds the picture to Photos. These are two results: without access to Photos the project is
+    /// still saved, and `retryExport` repeats only the second part. Returns true when both succeeded.
     func save(to store: ProjectStore) async -> Bool {
         guard overlay == .none else { return false }
         overlay = .saving
-        let photo = source, recipe = state, map = face, cutOut = subject, id = projectID
+        exportIssue = nil
+        let photo = source, recipe = state, map = face, cutOut = subject, id = projectID, known = sources
+        // The original and every removal that can still be undone.
+        let revisions = history[...index].map(\.revision).reduce(into: [Int]()) { if !$0.contains($1) { $0.append($1) } }
         do {
-            let work = Task.detached(priority: .userInitiated) { () throws -> (CGImage, URL) in
+            let work = Task.detached(priority: .userInitiated) { () throws -> (URL, [(revision: Int, data: Data)]) in
                 var f = recipe.retouch.isEmpty ? nil : (map ?? VisionService.faces(in: photo))
                 if recipe[.tan] > 0, f?.body == nil, let boxes = f?.boxes { f?.body = VisionService.bodySkin(in: photo, boxes: boxes) }
                 let mask = recipe.background == nil ? nil : (VisionService.subjectMask(photo) ?? cutOut)     // sharper than the preview's
                 guard let out = RenderEngine.render(photo, recipe, face: f, subject: mask) else { throw CocoaError(.fileWriteUnknown) }
-                return (out, try ProjectStore.stage(source: photo, state: recipe, render: out))
+                var files: [(revision: Int, data: Data)] = []
+                for r in revisions {
+                    let fresh = known[r] == nil && r == recipe.revision ? ImageFile.encode(photo, quality: 0.97)?.data : nil
+                    guard let data = known[r] ?? fresh else { throw CocoaError(.fileWriteUnknown) }
+                    files.append((r, data))
+                }
+                return (try ProjectStore.stage(sources: files, state: recipe, render: out), files)
             }
-            let (render, staged) = try await work.value
+            let (staged, files) = try await work.value
             projectID = try store.commit(staged: staged, id: id).id
-            savedState = recipe
-            try await PhotoLibrary.save(render)
-            needsRetry = false
-            await flash(.saved)
-            return true
+            for f in files { sources[f.revision] = f.data }
         } catch {
             await flash(.failed)
             needsRetry = true
+            return false
+        }
+        if recipe != savedState { savedFreeEdit = !recipe.usesProTools && recipe != EditState() }
+        savedState = recipe
+        needsRetry = false
+        return await export(from: store, onFailure: .savedInProjects)
+    }
+
+    /// Adds the saved picture to Photos once more; the project itself is not touched.
+    func retryExport(from store: ProjectStore) async -> Bool {
+        guard overlay == .none else { return false }
+        overlay = .saving
+        return await export(from: store, onFailure: .notice("Not added to Photos."))
+    }
+
+    private func export(from store: ProjectStore, onFailure: Overlay) async -> Bool {
+        do {
+            guard let project = store.projects.first(where: { $0.id == projectID }), let file = store.renderURL(project) else { throw CocoaError(.fileNoSuchFile) }
+            try await addToPhotos(file)
+            exportIssue = nil
+            await flash(.saved)
+            return true
+        } catch {
+            exportIssue = (error as? PhotoLibrary.SaveError) == .denied ? .denied : .failed
+            await flash(onFailure)
             return false
         }
     }
 
     private func flash(_ o: Overlay) async {
         overlay = o
-        UINotificationFeedbackGenerator().notificationOccurred(o == .saved ? .success : .error)
+        UINotificationFeedbackGenerator().notificationOccurred(o == .saved ? .success : o == .savedInProjects ? .warning : .error)
         try? await Task.sleep(for: .seconds(1.6))
         overlay = .none
     }
